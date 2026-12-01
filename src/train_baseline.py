@@ -1,12 +1,12 @@
 import numpy as np
-import argparse , os , random
+import argparse , os , random , time
 import torch 
 import pandas as pd
 import torch.nn as nn
 from torch.utils.data import DataLoader
 from torchvision import transforms , models
 from sklearn.metrics import f1_score , accuracy_score ,confusion_matrix
-from datasets import TissueDataset
+from datasets import TissueDataset , scan_folder
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--pct",type=int,default=10)
@@ -17,6 +17,7 @@ parser.add_argument("--lr", type=float, default=1e-3)
 args = parser.parse_args()
 
 root = "data/NCT-CRC-HE-100K"
+ext_root = "data/CRC-VAL-HE-7K"
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -32,10 +33,18 @@ def load_samples(csv_path):
     return samples
 
 
-train_samples = load_samples(f"splits/subset_seed{args.seed}_{args.pct}pct.csv")
+if args.pct == 100:
+    train_samples = load_samples("splits/train_pool.csv")
+else:
+    train_samples = load_samples(f"splits/subset_seed{args.seed}_{args.pct}pct.csv")
+
 val_samples = load_samples(f"splits/val.csv")
 
-print(f"train : {len(train_samples)} images, val: {len(val_samples)} images")
+ext_samples , ext_classes = scan_folder(ext_root)
+_ , train_classes = scan_folder(root)
+
+assert ext_classes == train_classes , "class order differs between datasets!"
+print(f"train : {len(train_samples)} images, val: {len(val_samples)} images, external: {len(ext_samples)}")
 
 norm = transforms.Normalize([0.5]*3,[0.5]*3)
 
@@ -49,11 +58,14 @@ val_tfm = transforms.Compose([transforms.Resize((96,96)),
                               transforms.ToTensor(),
                               norm])
 
+def make_loader(samples,tfm,bs,shuffle):
+    return DataLoader(TissueDataset(samples,tfm),batch_size=bs,shuffle=shuffle,
+                      num_workers = 4,pin_memory=True)
 
-train_loader = DataLoader(TissueDataset(train_samples,train_tfm),batch_size=args.bs,
-                          shuffle=True, num_workers=4,pin_memory=True)
-val_loader = DataLoader(TissueDataset(val_samples,val_tfm),batch_size=256,
-                        num_workers=4,pin_memory=True)
+train_loader = make_loader(train_samples,train_tfm,args.bs,True)
+val_loader = make_loader(val_samples,val_tfm,256,False)
+ext_loader = make_loader(ext_samples,val_tfm,256,False)
+
 
 model = models.resnet18(weights=None)
 model.fc = nn.Linear(model.fc.in_features,9)
@@ -65,11 +77,11 @@ scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,T_max=args.epoc
 scaler = torch.amp.GradScaler(enabled=(device == "cuda"))
 
 
-def evaluate():
+def evaluate(loader):
     model.eval()
     preds,targets =[],[]
     with torch.no_grad():
-        for x,y in val_loader:
+        for x,y in loader:
             x = x.to(device)
             with torch.autocast(device_type=device,enabled=(device=="cuda")):
                 out = model(x)
@@ -87,6 +99,7 @@ def evaluate():
     
 
 for epoch in range(args.epochs):
+    t0 = time.time()
     model.train()
     running = 0.0
     for x,y in train_loader:
@@ -100,18 +113,29 @@ for epoch in range(args.epochs):
         running += loss.item()*x.size(0)
 
     scheduler.step()
-    msg = f"epoch {epoch+1}/{args.epochs}: train loss {running/len(train_samples):.3f}"
-    if (epoch + 1) % 5 == 0 or epoch == args.epochs -1:
-        acc , f1 ,_ = evaluate()
+    msg = (f"epoch {epoch+1}/{args.epochs}: train loss {running/len(train_samples):.3f}"
+           f" | {time.time()-t0:.0f}s")
+    
+    if (epoch + 1) % 5 == 0:
+        acc , f1 ,_ = evaluate(val_loader)
         msg += f"| val acc {acc:.3f} | val macro-f1 {f1:.3f}"
     print(msg)
 
-acc , f1 , cm = evaluate()
-print("\nFinal confusion matrix (rows = true , cols = predicted): \n ",cm)
+val_acc,val_f1,val_cm = evaluate(val_loader)
+ext_acc , ext_f1 ,ext_cm = evaluate(ext_loader)
+
+print(f"\nInternal val : acc {val_acc:.3f}, macro-f1 {val_f1:.3f}")
+print(f"\nExternal val : acc {ext_acc:.3f}, macro-f1 {ext_f1:.3f}")
+print("\nExternal confusion matrix (rows = true , cols = predicted): \n ",ext_cm)
 
 os.makedirs("results",exist_ok=True)
+os.makedirs("checkpoints",exist_ok=True)
+torch.save(model.state_dict() , f"checkpoints/scratch_resnet18_{args.pct}pct_seed{args.seed}.pt")
+
 row = pd.DataFrame([{'method':"scratch_resnet18","pct":args.pct,"seed":args.seed,
-                     "epochs":args.epochs,"val_acc":acc,"val_macro_f1":f1}])
+                     "epochs":args.epochs,"val_acc":val_acc,"val_macro_f1":val_f1,
+                     "ext_acc":ext_acc,"ext_macro_f1":ext_f1}])
+
 
 path = "results/baselines.csv"
 row.to_csv(path,mode="a",header=not os.path.exists(path),index=False)
