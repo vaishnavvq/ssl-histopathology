@@ -1,0 +1,4 @@
+method,pct,seed,epochs,val_acc,val_macro_f1
+scratch_resnet18,1,0,30,0.8558,0.8532771034319939
+scratch_resnet18,5,0,30,0.95535,0.9549458084966912
+scratch_resnet18,10,0,30,0.972,0.9717776243698558
