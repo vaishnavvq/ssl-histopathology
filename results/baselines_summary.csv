@@ -1,0 +1,7 @@
+,,val_acc,val_acc,val_macro_f1,val_macro_f1,ext_acc,ext_acc,ext_macro_f1,ext_macro_f1
+,,mean,std,mean,std,mean,std,mean,std
+method,pct,,,,,,,,
+scratch_resnet18,1,0.851,0.001,0.849,0.001,0.816,0.018,0.766,0.016
+scratch_resnet18,5,0.956,0.004,0.956,0.004,0.887,0.005,0.846,0.009
+scratch_resnet18,10,0.972,0.001,0.972,0.001,0.902,0.019,0.864,0.031
+scratch_resnet18,100,0.991,0.0,0.991,0.0,0.92,0.003,0.893,0.008
