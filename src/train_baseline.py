@@ -14,6 +14,7 @@ parser.add_argument("--seed",type=int,default=0)
 parser.add_argument("--epochs", type=int, default=30)
 parser.add_argument("--bs", type=int, default=64)
 parser.add_argument("--lr", type=float, default=1e-3)
+parser.add_argument("--pretrained",action="store_true")
 args = parser.parse_args()
 
 root = "data/NCT-CRC-HE-100K"
@@ -46,7 +47,11 @@ _ , train_classes = scan_folder(root)
 assert ext_classes == train_classes , "class order differs between datasets!"
 print(f"train : {len(train_samples)} images, val: {len(val_samples)} images, external: {len(ext_samples)}")
 
-norm = transforms.Normalize([0.5]*3,[0.5]*3)
+if args.pretrained:
+    norm = transforms.Normalize([0.5]*3,[0.5]*3)
+else:
+    norm = transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
+
 
 train_tfm = transforms.Compose([transforms.Resize((96,96)),
                                 transforms.RandomHorizontalFlip(),
@@ -66,8 +71,12 @@ train_loader = make_loader(train_samples,train_tfm,args.bs,True)
 val_loader = make_loader(val_samples,val_tfm,256,False)
 ext_loader = make_loader(ext_samples,val_tfm,256,False)
 
-
-model = models.resnet18(weights=None)
+if args.pretrained:
+    method = "imagenet_resnet18"
+    model = models.resnet18(weights=models.ResNet18_Weights.IMAGENET1K_V1)
+else:
+    method = "scratch_resnet18"
+    model = models.resnet18(weights=None)
 model.fc = nn.Linear(model.fc.in_features,9)
 model = model.to(device)
 
@@ -130,9 +139,9 @@ print("\nExternal confusion matrix (rows = true , cols = predicted): \n ",ext_cm
 
 os.makedirs("results",exist_ok=True)
 os.makedirs("checkpoints",exist_ok=True)
-torch.save(model.state_dict() , f"checkpoints/scratch_resnet18_{args.pct}pct_seed{args.seed}.pt")
+torch.save(model.state_dict() , f"checkpoints/{method}_{args.pct}pct_seed{args.seed}.pt")
 
-row = pd.DataFrame([{'method':"scratch_resnet18","pct":args.pct,"seed":args.seed,
+row = pd.DataFrame([{'method':method,"pct":args.pct,"seed":args.seed,
                      "epochs":args.epochs,"val_acc":val_acc,"val_macro_f1":val_f1,
                      "ext_acc":ext_acc,"ext_macro_f1":ext_f1}])
 

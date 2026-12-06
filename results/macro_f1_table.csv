@@ -1,0 +1,9 @@
+method,label%,internal macro_f1,external macro-f1
+imagenet_resnet18,1,0.940 +- 0.003,0.872 +- 0.016
+imagenet_resnet18,5,0.975 +- 0.000,0.936 +- 0.006
+imagenet_resnet18,10,0.982 +- 0.001,0.941 +- 0.007
+imagenet_resnet18,100,0.996 +- 0.000,0.931 +- 0.005
+scratch_resnet18,1,0.849 +- 0.001,0.766 +- 0.016
+scratch_resnet18,5,0.956 +- 0.004,0.846 +- 0.009
+scratch_resnet18,10,0.972 +- 0.001,0.864 +- 0.031
+scratch_resnet18,100,0.991 +- 0.000,0.893 +- 0.008
